@@ -52,27 +52,27 @@ typedef struct {
 
 #define MATCH_NOT_FOUND ((uint16_t)-1)
 
-static uint16_t get_input_offset(heatshrink_encoder *hse);
-static uint16_t get_input_buffer_size(heatshrink_encoder *hse);
-static uint16_t get_lookahead_size(heatshrink_encoder *hse);
-static void add_tag_bit(heatshrink_encoder *hse, output_info *oi, uint8_t tag);
+static uint16_t get_input_offset(heatshrink_encoder fardata *hse);
+static uint16_t get_input_buffer_size(heatshrink_encoder fardata *hse);
+static uint16_t get_lookahead_size(heatshrink_encoder fardata *hse);
+static void add_tag_bit(heatshrink_encoder fardata *hse, output_info *oi, uint8_t tag);
 static int can_take_byte(output_info *oi);
-static int is_finishing(heatshrink_encoder *hse);
-static void save_backlog(heatshrink_encoder *hse);
+static int is_finishing(heatshrink_encoder fardata *hse);
+static void save_backlog(heatshrink_encoder fardata *hse);
 
 /* Push COUNT (max 8) bits to the output buffer, which has room. */
-static void push_bits(heatshrink_encoder *hse, uint8_t count, uint8_t bits,
+static void push_bits(heatshrink_encoder fardata *hse, uint8_t count, uint8_t bits,
     output_info *oi);
-static uint8_t push_outgoing_bits(heatshrink_encoder *hse, output_info *oi);
-static void push_literal_byte(heatshrink_encoder *hse, output_info *oi);
+static uint8_t push_outgoing_bits(heatshrink_encoder fardata *hse, output_info *oi);
+static void push_literal_byte(heatshrink_encoder fardata *hse, output_info *oi);
 
 #if HEATSHRINK_DYNAMIC_ALLOC
-heatshrink_encoder *heatshrink_encoder_alloc(uint8_t window_sz2,
+heatshrink_encoder fardata *heatshrink_encoder_alloc(uint8_t window_sz2,
         uint8_t lookahead_sz2) {
     return heatshrink_encoder_alloc_z(window_sz2, lookahead_sz2, 0);
 }
 
-heatshrink_encoder *heatshrink_encoder_alloc_z(uint8_t window_sz2,
+heatshrink_encoder fardata *heatshrink_encoder_alloc_z(uint8_t window_sz2,
         uint8_t lookahead_sz2, uint8_t no_initial) {
     if ((window_sz2 < HEATSHRINK_MIN_WINDOW_BITS) ||
         (window_sz2 > HEATSHRINK_MAX_WINDOW_BITS) ||
@@ -87,7 +87,7 @@ heatshrink_encoder *heatshrink_encoder_alloc_z(uint8_t window_sz2,
      * will be scanned for useful backreferences. */
     size_t buf_sz = (2 << window_sz2);
 
-    heatshrink_encoder *hse = HEATSHRINK_MALLOC(sizeof(*hse) + buf_sz);
+    heatshrink_encoder fardata *hse = HEATSHRINK_MALLOC(sizeof(*hse) + buf_sz);
     if (hse == NULL) { return NULL; }
     hse->window_sz2 = window_sz2;
     hse->lookahead_sz2 = lookahead_sz2;
@@ -109,7 +109,7 @@ heatshrink_encoder *heatshrink_encoder_alloc_z(uint8_t window_sz2,
     return hse;
 }
 
-void heatshrink_encoder_free(heatshrink_encoder *hse) {
+void heatshrink_encoder_free(heatshrink_encoder fardata *hse) {
     size_t buf_sz = (2 << HEATSHRINK_ENCODER_WINDOW_BITS(hse));
 #if HEATSHRINK_USE_INDEX
     size_t index_sz = sizeof(struct hs_index) + hse->search_index->size;
@@ -121,9 +121,9 @@ void heatshrink_encoder_free(heatshrink_encoder *hse) {
 }
 #endif
 
-void heatshrink_encoder_reset(heatshrink_encoder *hse) {
+void heatshrink_encoder_reset(heatshrink_encoder fardata *hse) {
     size_t buf_sz = (2 << HEATSHRINK_ENCODER_WINDOW_BITS(hse));
-    memset(hse->buffer, 0, buf_sz);
+    farmemset(hse->buffer, 0, buf_sz);
     hse->input_size = 0;
     hse->state = HSES_NOT_FULL;
     hse->match_scan_index = 0;
@@ -141,7 +141,7 @@ void heatshrink_encoder_reset(heatshrink_encoder *hse) {
     #endif
 }
 
-HSE_sink_res heatshrink_encoder_sink(heatshrink_encoder *hse,
+HSE_sink_res heatshrink_encoder_sink(heatshrink_encoder fardata *hse,
         uint8_t *in_buf, size_t size, size_t *input_size) {
     if ((hse == NULL) || (in_buf == NULL) || (input_size == NULL)) {
         return HSER_SINK_ERROR_NULL;
@@ -158,7 +158,7 @@ HSE_sink_res heatshrink_encoder_sink(heatshrink_encoder *hse,
     uint16_t rem = ibs - hse->input_size;
     uint16_t cp_sz = rem < size ? rem : size;
 
-    memcpy(&hse->buffer[write_offset], in_buf, cp_sz);
+    farmemcpy(&hse->buffer[write_offset], in_buf, cp_sz);
     *input_size = cp_sz;
     hse->input_size += cp_sz;
 
@@ -177,24 +177,24 @@ HSE_sink_res heatshrink_encoder_sink(heatshrink_encoder *hse,
  * Compression *
  ***************/
 
-static uint16_t find_longest_match(heatshrink_encoder *hse, uint16_t start,
+static uint16_t find_longest_match(heatshrink_encoder fardata *hse, uint16_t start,
     uint16_t end, const uint16_t maxlen, uint16_t *match_length);
-static void do_indexing(heatshrink_encoder *hse);
+static void do_indexing(heatshrink_encoder fardata *hse);
 
-static HSE_state st_step_search(heatshrink_encoder *hse);
-static HSE_state st_yield_tag_bit(heatshrink_encoder *hse,
+static HSE_state st_step_search(heatshrink_encoder fardata *hse);
+static HSE_state st_yield_tag_bit(heatshrink_encoder fardata *hse,
     output_info *oi);
-static HSE_state st_yield_literal(heatshrink_encoder *hse,
+static HSE_state st_yield_literal(heatshrink_encoder fardata *hse,
     output_info *oi);
-static HSE_state st_yield_br_index(heatshrink_encoder *hse,
+static HSE_state st_yield_br_index(heatshrink_encoder fardata *hse,
     output_info *oi);
-static HSE_state st_yield_br_length(heatshrink_encoder *hse,
+static HSE_state st_yield_br_length(heatshrink_encoder fardata *hse,
     output_info *oi);
-static HSE_state st_save_backlog(heatshrink_encoder *hse);
-static HSE_state st_flush_bit_buffer(heatshrink_encoder *hse,
+static HSE_state st_save_backlog(heatshrink_encoder fardata *hse);
+static HSE_state st_flush_bit_buffer(heatshrink_encoder fardata *hse,
     output_info *oi);
 
-HSE_poll_res heatshrink_encoder_poll(heatshrink_encoder *hse,
+HSE_poll_res heatshrink_encoder_poll(heatshrink_encoder fardata *hse,
         uint8_t *out_buf, size_t out_buf_size, size_t *output_size) {
     if ((hse == NULL) || (out_buf == NULL) || (output_size == NULL)) {
         return HSER_POLL_ERROR_NULL;
@@ -257,7 +257,7 @@ HSE_poll_res heatshrink_encoder_poll(heatshrink_encoder *hse,
     }
 }
 
-HSE_finish_res heatshrink_encoder_finish(heatshrink_encoder *hse) {
+HSE_finish_res heatshrink_encoder_finish(heatshrink_encoder fardata *hse) {
     if (hse == NULL) { return HSER_FINISH_ERROR_NULL; }
     LOG("-- setting is_finishing flag\n");
     hse->flags |= FLAG_IS_FINISHING;
@@ -265,7 +265,7 @@ HSE_finish_res heatshrink_encoder_finish(heatshrink_encoder *hse) {
     return hse->state == HSES_DONE ? HSER_FINISH_DONE : HSER_FINISH_MORE;
 }
 
-static void add_to_processed(heatshrink_encoder *hse, uint16_t length) {
+static void add_to_processed(heatshrink_encoder fardata *hse, uint16_t length) {
     uint16_t old = hse->processed;
     uint16_t new = old + length;
     if (new < old) {
@@ -274,7 +274,7 @@ static void add_to_processed(heatshrink_encoder *hse, uint16_t length) {
     hse->processed = new;
 }
 
-static HSE_state st_step_search(heatshrink_encoder *hse) {
+static HSE_state st_step_search(heatshrink_encoder fardata *hse) {
     uint16_t window_length = get_input_buffer_size(hse);
     uint16_t lookahead_sz = get_lookahead_size(hse);
     uint16_t msi = hse->match_scan_index;
@@ -324,7 +324,7 @@ static HSE_state st_step_search(heatshrink_encoder *hse) {
     }
 }
 
-static HSE_state st_yield_tag_bit(heatshrink_encoder *hse,
+static HSE_state st_yield_tag_bit(heatshrink_encoder fardata *hse,
         output_info *oi) {
     if (can_take_byte(oi)) {
         if (hse->match_length == 0) {
@@ -341,7 +341,7 @@ static HSE_state st_yield_tag_bit(heatshrink_encoder *hse,
     }
 }
 
-static HSE_state st_yield_literal(heatshrink_encoder *hse,
+static HSE_state st_yield_literal(heatshrink_encoder fardata *hse,
         output_info *oi) {
     if (can_take_byte(oi)) {
         push_literal_byte(hse, oi);
@@ -351,7 +351,7 @@ static HSE_state st_yield_literal(heatshrink_encoder *hse,
     }
 }
 
-static HSE_state st_yield_br_index(heatshrink_encoder *hse,
+static HSE_state st_yield_br_index(heatshrink_encoder fardata *hse,
         output_info *oi) {
     if (can_take_byte(oi)) {
         LOG("-- yielding backref index %u\n", hse->match_pos);
@@ -367,7 +367,7 @@ static HSE_state st_yield_br_index(heatshrink_encoder *hse,
     }
 }
 
-static HSE_state st_yield_br_length(heatshrink_encoder *hse,
+static HSE_state st_yield_br_length(heatshrink_encoder fardata *hse,
         output_info *oi) {
     if (can_take_byte(oi)) {
         LOG("-- yielding backref length %u\n", hse->match_length);
@@ -383,13 +383,13 @@ static HSE_state st_yield_br_length(heatshrink_encoder *hse,
     }
 }
 
-static HSE_state st_save_backlog(heatshrink_encoder *hse) {
+static HSE_state st_save_backlog(heatshrink_encoder fardata *hse) {
     LOG("-- saving backlog\n");
     save_backlog(hse);
     return HSES_NOT_FULL;
 }
 
-static HSE_state st_flush_bit_buffer(heatshrink_encoder *hse,
+static HSE_state st_flush_bit_buffer(heatshrink_encoder fardata *hse,
         output_info *oi) {
     if (hse->bit_index == 0x80) {
         LOG("-- done!\n");
@@ -404,26 +404,26 @@ static HSE_state st_flush_bit_buffer(heatshrink_encoder *hse,
     }
 }
 
-static void add_tag_bit(heatshrink_encoder *hse, output_info *oi, uint8_t tag) {
+static void add_tag_bit(heatshrink_encoder fardata *hse, output_info *oi, uint8_t tag) {
     LOG("-- adding tag bit: %d\n", tag);
     push_bits(hse, 1, tag, oi);
 }
 
-static uint16_t get_input_offset(heatshrink_encoder *hse) {
+static uint16_t get_input_offset(heatshrink_encoder fardata *hse) {
     return get_input_buffer_size(hse);
 }
 
-static uint16_t get_input_buffer_size(heatshrink_encoder *hse) {
+static uint16_t get_input_buffer_size(heatshrink_encoder fardata *hse) {
     return (1 << HEATSHRINK_ENCODER_WINDOW_BITS(hse));
     (void)hse;
 }
 
-static uint16_t get_lookahead_size(heatshrink_encoder *hse) {
+static uint16_t get_lookahead_size(heatshrink_encoder fardata *hse) {
     return (1 << HEATSHRINK_ENCODER_LOOKAHEAD_BITS(hse));
     (void)hse;
 }
 
-static void do_indexing(heatshrink_encoder *hse) {
+static void do_indexing(heatshrink_encoder fardata *hse) {
 #if HEATSHRINK_USE_INDEX
     /* Build an index array I that contains flattened linked lists
      * for the previous instances of every byte in the buffer.
@@ -441,12 +441,12 @@ static void do_indexing(heatshrink_encoder *hse) {
      *    not be usable, so temporary data could be stored there to
      *    dynamically improve the index.
      * */
-    struct hs_index *hsi = HEATSHRINK_ENCODER_INDEX(hse);
+    struct hs_index fardata *hsi = HEATSHRINK_ENCODER_INDEX(hse);
     int16_t last[256];
     memset(last, 0xFF, sizeof(last));
 
-    uint8_t * const data = hse->buffer;
-    int16_t * const index = hsi->index;
+    uint8_t fardata * const data = hse->buffer;
+    int16_t fardata * const index = hsi->index;
 
     const uint16_t input_offset = get_input_offset(hse);
     const uint16_t end = input_offset + hse->input_size;
@@ -462,7 +462,7 @@ static void do_indexing(heatshrink_encoder *hse) {
 #endif
 }
 
-static int is_finishing(heatshrink_encoder *hse) {
+static int is_finishing(heatshrink_encoder fardata *hse) {
     return hse->flags & FLAG_IS_FINISHING;
 }
 
@@ -472,23 +472,23 @@ static int can_take_byte(output_info *oi) {
 
 /* Return the longest match for the bytes at buf[end:end+maxlen] between
  * buf[start] and buf[end-1]. If no match is found, return -1. */
-static uint16_t find_longest_match(heatshrink_encoder *hse, uint16_t start,
+static uint16_t find_longest_match(heatshrink_encoder fardata *hse, uint16_t start,
         uint16_t end, const uint16_t maxlen, uint16_t *match_length) {
     LOG("-- scanning for match of buf[%u:%u] between buf[%u:%u] (max %u bytes)\n",
         end, end + maxlen, start, end + maxlen - 1, maxlen);
-    uint8_t *buf = hse->buffer;
+    uint8_t fardata *buf = hse->buffer;
 
     uint16_t match_maxlen = 0;
     uint16_t match_index = MATCH_NOT_FOUND;
 
     uint16_t len = 0;
-    uint8_t * const needlepoint = &buf[end];
+    uint8_t fardata * const needlepoint = &buf[end];
 #if HEATSHRINK_USE_INDEX
-    struct hs_index *hsi = HEATSHRINK_ENCODER_INDEX(hse);
+    struct hs_index fardata *hsi = HEATSHRINK_ENCODER_INDEX(hse);
     int16_t pos = hsi->index[end];
 
     while (pos - (int16_t)start >= 0) {
-        uint8_t * const pospoint = &buf[pos];
+        uint8_t fardata * const pospoint = &buf[pos];
         len = 0;
 
         /* Only check matches that will potentially beat the current maxlen.
@@ -512,7 +512,7 @@ static uint16_t find_longest_match(heatshrink_encoder *hse, uint16_t start,
     }
 #else    
     for (int16_t pos=end - 1; pos - (int16_t)start >= 0; pos--) {
-        uint8_t * const pospoint = &buf[pos];
+        uint8_t fardata * const pospoint = &buf[pos];
         if ((pospoint[match_maxlen] == needlepoint[match_maxlen])
             && (*pospoint == *needlepoint)) {
             for (len=1; len<maxlen; len++) {
@@ -549,7 +549,7 @@ static uint16_t find_longest_match(heatshrink_encoder *hse, uint16_t start,
     return MATCH_NOT_FOUND;
 }
 
-static uint8_t push_outgoing_bits(heatshrink_encoder *hse, output_info *oi) {
+static uint8_t push_outgoing_bits(heatshrink_encoder fardata *hse, output_info *oi) {
     uint8_t count = 0;
     uint8_t bits = 0;
     if (hse->outgoing_bits_count > 8) {
@@ -570,7 +570,7 @@ static uint8_t push_outgoing_bits(heatshrink_encoder *hse, output_info *oi) {
 
 /* Push COUNT (max 8) bits to the output buffer, which has room.
  * Bytes are set from the lowest bits, up. */
-static void push_bits(heatshrink_encoder *hse, uint8_t count, uint8_t bits,
+static void push_bits(heatshrink_encoder fardata *hse, uint8_t count, uint8_t bits,
         output_info *oi) {
     ASSERT(count <= 8);
     LOG("++ push_bits: %d bits, input of 0x%02x\n", count, bits);
@@ -598,7 +598,7 @@ static void push_bits(heatshrink_encoder *hse, uint8_t count, uint8_t bits,
     }
 }
 
-static void push_literal_byte(heatshrink_encoder *hse, output_info *oi) {
+static void push_literal_byte(heatshrink_encoder fardata *hse, output_info *oi) {
     uint16_t processed_offset = hse->match_scan_index - 1;
     uint16_t input_offset = get_input_offset(hse) + processed_offset;
     uint8_t c = hse->buffer[input_offset];
@@ -607,7 +607,7 @@ static void push_literal_byte(heatshrink_encoder *hse, output_info *oi) {
     push_bits(hse, 8, c, oi);
 }
 
-static void save_backlog(heatshrink_encoder *hse) {
+static void save_backlog(heatshrink_encoder fardata *hse) {
     size_t input_buf_sz = get_input_buffer_size(hse);
     
     uint16_t msi = hse->match_scan_index;
@@ -619,7 +619,7 @@ static void save_backlog(heatshrink_encoder *hse) {
     uint16_t rem = input_buf_sz - msi; // unprocessed bytes
     uint16_t shift_sz = input_buf_sz + rem;
 
-    memmove(&hse->buffer[0],
+    farmemmove(&hse->buffer[0],
         &hse->buffer[input_buf_sz - rem],
         shift_sz);
         

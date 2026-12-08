@@ -66,7 +66,7 @@ typedef struct {
     uint8_t window_sz2;         /* 2^n size of window */
     uint8_t lookahead_sz2;      /* 2^n size of lookahead */
 #if HEATSHRINK_USE_INDEX
-    struct hs_index *search_index;
+    struct hs_index fardata *search_index;
 #endif
     /* input buffer and / sliding window for expansion */
     uint8_t buffer[];
@@ -82,32 +82,32 @@ typedef struct {
 #if HEATSHRINK_DYNAMIC_ALLOC
 /* Allocate a new encoder struct and its buffers.
  * Returns NULL on error. */
-heatshrink_encoder *heatshrink_encoder_alloc(uint8_t window_sz2,
+heatshrink_encoder fardata *heatshrink_encoder_alloc(uint8_t window_sz2,
     uint8_t lookahead_sz2);
-heatshrink_encoder *heatshrink_encoder_alloc_z(uint8_t window_sz2,
+heatshrink_encoder fardata *heatshrink_encoder_alloc_z(uint8_t window_sz2,
     uint8_t lookahead_sz2, uint8_t no_initial);
 
 /* Free an encoder. */
-void heatshrink_encoder_free(heatshrink_encoder *hse);
+void heatshrink_encoder_free(heatshrink_encoder fardata *hse);
 #endif
 
 /* Reset an encoder. */
-void heatshrink_encoder_reset(heatshrink_encoder *hse);
+void heatshrink_encoder_reset(heatshrink_encoder fardata *hse);
 
 /* Sink up to SIZE bytes from IN_BUF into the encoder.
  * INPUT_SIZE is set to the number of bytes actually sunk (in case a
  * buffer was filled.). */
-HSE_sink_res heatshrink_encoder_sink(heatshrink_encoder *hse,
+HSE_sink_res heatshrink_encoder_sink(heatshrink_encoder fardata *hse,
     uint8_t *in_buf, size_t size, size_t *input_size);
 
 /* Poll for output from the encoder, copying at most OUT_BUF_SIZE bytes into
  * OUT_BUF (setting *OUTPUT_SIZE to the actual amount copied). */
-HSE_poll_res heatshrink_encoder_poll(heatshrink_encoder *hse,
+HSE_poll_res heatshrink_encoder_poll(heatshrink_encoder fardata *hse,
     uint8_t *out_buf, size_t out_buf_size, size_t *output_size);
 
 /* Notify the encoder that the input stream is finished.
  * If the return value is HSER_FINISH_MORE, there is still more output, so
  * call heatshrink_encoder_poll and repeat. */
-HSE_finish_res heatshrink_encoder_finish(heatshrink_encoder *hse);
+HSE_finish_res heatshrink_encoder_finish(heatshrink_encoder fardata *hse);
 
 #endif
