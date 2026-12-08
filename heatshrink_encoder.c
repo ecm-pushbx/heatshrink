@@ -95,21 +95,21 @@ heatshrink_encoder fardata *heatshrink_encoder_alloc_z(uint8_t window_sz2,
     heatshrink_encoder_reset(hse);
 
 #if HEATSHRINK_USE_INDEX
-    size_t index_sz = buf_sz*sizeof(uint16_t);
+    size_t index_sz = sizeof(uint16_t)/2 * buf_sz;
     hse->search_index = HEATSHRINK_MALLOC(sizeof(struct hs_index));
     if (hse->search_index == NULL) {
         HEATSHRINK_FREE(hse, sizeof(*hse) + buf_sz);
         return NULL;
     }
-    hse->search_index->index_low = HEATSHRINK_MALLOC(index_sz / 2);
+    hse->search_index->index_low = HEATSHRINK_MALLOC(index_sz);
     if (hse->search_index->index_low == NULL) {
         HEATSHRINK_FREE(hse->search_index, sizeof(struct hs_index));
         HEATSHRINK_FREE(hse, sizeof(*hse) + buf_sz);
         return NULL;
     }
-    hse->search_index->index_high = HEATSHRINK_MALLOC(index_sz / 2);
+    hse->search_index->index_high = HEATSHRINK_MALLOC(index_sz);
     if (hse->search_index->index_high == NULL) {
-        HEATSHRINK_FREE(hse->search_index->index_low, index_sz / 2);
+        HEATSHRINK_FREE(hse->search_index->index_low, index_sz);
         HEATSHRINK_FREE(hse->search_index, sizeof(struct hs_index));
         HEATSHRINK_FREE(hse, sizeof(*hse) + buf_sz);
         return NULL;
@@ -125,9 +125,9 @@ heatshrink_encoder fardata *heatshrink_encoder_alloc_z(uint8_t window_sz2,
 void heatshrink_encoder_free(heatshrink_encoder fardata *hse) {
     size_t buf_sz = (2 << HEATSHRINK_ENCODER_WINDOW_BITS(hse));
 #if HEATSHRINK_USE_INDEX
-    size_t index_sz = sizeof(struct hs_index) + hse->search_index->size;
-    HEATSHRINK_FREE(hse->search_index->index_high, index_sz / 2);
-    HEATSHRINK_FREE(hse->search_index->index_low, index_sz / 2);
+    size_t index_sz = hse->search_index->size;
+    HEATSHRINK_FREE(hse->search_index->index_high, index_sz);
+    HEATSHRINK_FREE(hse->search_index->index_low, index_sz);
     HEATSHRINK_FREE(hse->search_index, sizeof(struct hs_index));
     (void)index_sz;
 #endif
@@ -470,8 +470,8 @@ static void do_indexing(heatshrink_encoder fardata *hse) {
     for (uint16_t i=0; i<end; i++) {
         uint8_t v = data[i];
         int16_t lv = last[v];
-        if (i * 2 >= hsi->size / 2) {
-          index_high[i - hsi->size / 4] = lv;
+        if (i * 2 >= hsi->size) {
+          index_high[i - hsi->size / 2] = lv;
         } else {
           index_low[i] = lv;
         }
@@ -492,8 +492,8 @@ static int can_take_byte(output_info *oi) {
 
 #if HEATSHRINK_USE_INDEX
 static int16_t readindex(struct hs_index fardata * hsi, uint16_t pos) {
-  if (pos * 2 >= hsi->size / 2) {
-    return hsi->index_high[pos - hsi->size / 4];
+  if (pos * 2 >= hsi->size) {
+    return hsi->index_high[pos - hsi->size / 2];
   } else {
     return hsi->index_low[pos];
   }
