@@ -96,8 +96,21 @@ heatshrink_encoder fardata *heatshrink_encoder_alloc_z(uint8_t window_sz2,
 
 #if HEATSHRINK_USE_INDEX
     size_t index_sz = buf_sz*sizeof(uint16_t);
-    hse->search_index = HEATSHRINK_MALLOC(index_sz + sizeof(struct hs_index));
+    hse->search_index = HEATSHRINK_MALLOC(sizeof(struct hs_index));
     if (hse->search_index == NULL) {
+        HEATSHRINK_FREE(hse, sizeof(*hse) + buf_sz);
+        return NULL;
+    }
+    hse->search_index->index_low = HEATSHRINK_MALLOC(index_sz / 2);
+    if (hse->search_index->index_low == NULL) {
+        HEATSHRINK_FREE(hse->search_index, sizeof(struct hs_index));
+        HEATSHRINK_FREE(hse, sizeof(*hse) + buf_sz);
+        return NULL;
+    }
+    hse->search_index->index_high = HEATSHRINK_MALLOC(index_sz / 2);
+    if (hse->search_index->index_high == NULL) {
+        HEATSHRINK_FREE(hse->search_index->index_low, index_sz / 2);
+        HEATSHRINK_FREE(hse->search_index, sizeof(struct hs_index));
         HEATSHRINK_FREE(hse, sizeof(*hse) + buf_sz);
         return NULL;
     }
@@ -113,7 +126,9 @@ void heatshrink_encoder_free(heatshrink_encoder fardata *hse) {
     size_t buf_sz = (2 << HEATSHRINK_ENCODER_WINDOW_BITS(hse));
 #if HEATSHRINK_USE_INDEX
     size_t index_sz = sizeof(struct hs_index) + hse->search_index->size;
-    HEATSHRINK_FREE(hse->search_index, index_sz);
+    HEATSHRINK_FREE(hse->search_index->index_high, index_sz / 2);
+    HEATSHRINK_FREE(hse->search_index->index_low, index_sz / 2);
+    HEATSHRINK_FREE(hse->search_index, sizeof(struct hs_index));
     (void)index_sz;
 #endif
     HEATSHRINK_FREE(hse, sizeof(heatshrink_encoder) + buf_sz);
@@ -446,7 +461,8 @@ static void do_indexing(heatshrink_encoder fardata *hse) {
     memset(last, 0xFF, sizeof(last));
 
     uint8_t fardata * const data = hse->buffer;
-    int16_t fardata * const index = hsi->index;
+    int16_t fardata * const index_low = hsi->index_low;
+    int16_t fardata * const index_high = hsi->index_high;
 
     const uint16_t input_offset = get_input_offset(hse);
     const uint16_t end = input_offset + hse->input_size;
@@ -454,7 +470,11 @@ static void do_indexing(heatshrink_encoder fardata *hse) {
     for (uint16_t i=0; i<end; i++) {
         uint8_t v = data[i];
         int16_t lv = last[v];
-        index[i] = lv;
+        if (i * 2 >= hsi->size / 2) {
+          index_high[i - hsi->size / 4] = lv;
+        } else {
+          index_low[i] = lv;
+        }
         last[v] = i;
     }
 #else
@@ -469,6 +489,16 @@ static int is_finishing(heatshrink_encoder fardata *hse) {
 static int can_take_byte(output_info *oi) {
     return *oi->output_size < oi->buf_size;
 }
+
+#if HEATSHRINK_USE_INDEX
+static int16_t readindex(struct hs_index fardata * hsi, uint16_t pos) {
+  if (pos * 2 >= hsi->size / 2) {
+    return hsi->index_high[pos - hsi->size / 4];
+  } else {
+    return hsi->index_low[pos];
+  }
+}
+#endif
 
 /* Return the longest match for the bytes at buf[end:end+maxlen] between
  * buf[start] and buf[end-1]. If no match is found, return -1. */
@@ -485,7 +515,7 @@ static uint16_t find_longest_match(heatshrink_encoder fardata *hse, uint16_t sta
     uint8_t fardata * const needlepoint = &buf[end];
 #if HEATSHRINK_USE_INDEX
     struct hs_index fardata *hsi = HEATSHRINK_ENCODER_INDEX(hse);
-    int16_t pos = hsi->index[end];
+    int16_t pos = readindex(hsi, end);
 
     while (pos - (int16_t)start >= 0) {
         uint8_t fardata * const pospoint = &buf[pos];
@@ -495,7 +525,7 @@ static uint16_t find_longest_match(heatshrink_encoder fardata *hse, uint16_t sta
          * This is redundant with the index if match_maxlen is 0, but the
          * added branch overhead to check if it == 0 seems to be worse. */
         if (pospoint[match_maxlen] != needlepoint[match_maxlen]) {
-            pos = hsi->index[pos];
+            pos = readindex(hsi, pos);
             continue;
         }
 
@@ -508,7 +538,7 @@ static uint16_t find_longest_match(heatshrink_encoder fardata *hse, uint16_t sta
             match_index = pos;
             if (len == maxlen) { break; } /* won't find better */
         }
-        pos = hsi->index[pos];
+        pos = readindex(hsi, pos);
     }
 #else    
     for (int16_t pos=end - 1; pos - (int16_t)start >= 0; pos--) {
